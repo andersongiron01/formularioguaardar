@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Inventario</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { margin: 0; display: flex; background-color: #f4f6f9; }
+        
+        /* Menú Lateral */
+        .sidebar { width: 250px; height: 100vh; background: #2c3e50; color: white; padding: 20px; position: fixed; }
+        .sidebar h2 { text-align: center; margin-bottom: 30px; font-size: 20px; }
+        .sidebar menu { list-style: none; padding: 0; margin: 0; }
+        .sidebar menu li { padding: 12px 15px; margin-bottom: 8px; border-radius: 4px; cursor: pointer; transition: 0.3s; }
+        .sidebar menu li:hover, .sidebar menu li.active { background: #34495e; font-weight: bold; }
+
+        /* Contenedor Principal */
+        .main-content { margin-left: 250px; padding: 40px; width: calc(100% - 250px); }
+        .view-section { display: none; }
+        .view-section.active { display: block; }
+
+        /* Formularios y Tarjetas */
+        .card { background: white; padding: 25px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        h3 { margin-top: 0; color: #333; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; font-weight: 600; color: #555; }
+        .form-group input { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; }
+        
+        /* Botones */
+        .btn { padding: 10px 15px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; color: white; }
+        .btn-primary { background: #3498db; }
+        .btn-primary:hover { background: #2980b9; }
+        .btn-danger { background: #e74c3c; padding: 5px 10px; }
+        .btn-warning { background: #f39c12; padding: 5px 10px; margin-right: 5px; }
+
+        /* Tablas */
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; background: white; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background-color: #f2f2f2; color: #333; }
+
+        /* Paginación */
+        .pagination { margin-top: 20px; display: flex; justify-content: center; gap: 5px; }
+        .pagination button { padding: 8px 12px; border: 1px solid #ddd; background: white; cursor: pointer; border-radius: 4px; }
+        .pagination button.active { background: #3498db; color: white; border-color: #3498db; }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <h2>Inventario</h2>
+        <menu>
+            <li id="menu-gestion" class="active" onclick="cambiarVista('gestion')">Registrar / Modificar</li>
+            <li id="menu-consulta" onclick="cambiarVista('consulta')">Consultar Productos</li>
+        </menu>
+    </div>
+
+    <div class="main-content">
+
+        <div id="vista-gestion" class="view-section active">
+            <div class="card">
+                <h3 id="form-titulo">Registrar Nuevo Producto</h3>
+                <form id="producto-form">
+                    <input type="hidden" id="producto-id">
+                    <div class="form-group">
+                        <label for="nombre">Nombre del Producto</label>
+                        <input type="text" id="nombre" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="precio">Precio ($)</label>
+                        <input type="number" id="precio" step="0.01" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="stock">Cantidad en Stock</label>
+                        <input type="number" id="stock" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="btn-guardar">Guardar Producto</button>
+                    <button type="button" class="btn btn-danger" id="btn-cancelar" style="display:none;" onclick="resetearFormulario()">Cancelar Edición</button>
+                </form>
+            </div>
+        </div>
+
+        <div id="vista-consulta" class="view-section">
+            <div class="card">
+                <h3>Listado de Productos</h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Nombre</th>
+                            <th>Precio</th>
+                            <th>Stock</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabla-productos">
+                        </tbody>
+                </table>
+                <div class="pagination" id="paginacion-controles">
+                    </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // --- LÓGICA DE DATOS (Guardado en LocalStorage) ---
+        let productos = JSON.parse(localStorage.getItem('productos')) || [
+            { id: 1, nombre: "Laptop", precio: 800, stock: 10 },
+            { id: 2, nombre: "Mouse Óptico", precio: 15, stock: 50 },
+            { id: 3, nombre: "Teclado Mecánico", precio: 45, stock: 30 },
+            { id: 4, nombre: "Monitor 24'", precio: 150, stock: 15 },
+            { id: 5, nombre: "Auriculares Gamer", precio: 60, stock: 25 },
+            { id: 6, nombre: "Impresora", precio: 120, stock: 8 }
+        ];
+
+        // --- PAGINACIÓN ---
+        let paginaActual = 1;
+        const filasPorPagina = 4;
+
+        function guardarEnLocalStorage() {
+            localStorage.setItem('productos', JSON.stringify(productos));
+        }
+
+        // --- NAVEGACIÓN DEL MENÚ ---
+        function cambiarVista(vista) {
+            document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
+            document.querySelectorAll('.sidebar menu li').forEach(li => li.classList.remove('active'));
+
+            if(vista === 'gestion') {
+                document.getElementById('vista-gestion').classList.add('active');
+                document.getElementById('menu-gestion').classList.add('active');
+            } else {
+                document.getElementById('vista-consulta').classList.add('active');
+                document.getElementById('menu-consulta').classList.add('active');
+                renderizarTabla();
+            }
+        }
+
+        // --- CONTROL DEL FORMULARIO (GUARDAR / MODIFICAR) ---
+        document.getElementById('producto-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const id = document.getElementById('producto-id').value;
+            const nombre = document.getElementById('nombre').value;
+            const precio = parseFloat(document.getElementById('precio').value);
+            const stock = parseInt(document.getElementById('stock').value);
+
+            if (id) {
+                // Modo Edición: Modificar producto existente
+                const index = productos.findIndex(p => p.id == id);
+                productos[index] = { id: parseInt(id), nombre, precio, stock };
+                alert("Producto modificado con éxito.");
+            } else {
+                // Modo Registro: Crear nuevo producto
+                const nuevoId = productos.length > 0 ? Math.max(...productos.map(p => p.id)) + 1 : 1;
+                productos.push({ id: nuevoId, nombre, precio, stock });
+                alert("Producto guardado con éxito.");
+            }
+
+            guardarEnLocalStorage();
+            resetearFormulario();
+            cambiarVista('consulta'); // Te lleva automáticamente a ver el cambio
+        });
+
+        function resetearFormulario() {
+            document.getElementById('producto-form').reset();
+            document.getElementById('producto-id').value = '';
+            document.getElementById('form-titulo').innerText = "Registrar Nuevo Producto";
+            document.getElementById('btn-guardar').innerText = "Guardar Producto";
+            document.getElementById('btn-cancelar').style.display = 'none';
+        }
+
+        // --- RENDERIZAR TABLA Y ACCIONES ---
+        function renderizarTabla() {
+            const tbody = document.getElementById('tabla-productos');
+            tbody.innerHTML = '';
+
+            // Cálculo para la paginación
+            const inicio = (paginaActual - 1) * filasPorPagina;
+            const fin = inicio + filasPorPagina;
+            const productosPaginados = productos.slice(inicio, fin);
+
+            if(productosPaginados.length === 0 && paginaActual > 1) {
+                paginaActual--;
+                renderizarTabla();
+                return;
+            }
+
+            productosPaginados.forEach(prod => {
+                const fila = `
+                    <tr>
+                        <td>${prod.id}</td>
+                        <td>${prod.nombre}</td>
+                        <td>$${prod.precio.toFixed(2)}</td>
+                        <td>${prod.stock}</td>
+                        <td>
+                            <button class="btn btn-warning" onclick="prepararEdicion(${prod.id})">Editar</button>
+                            <button class="btn btn-danger" onclick="eliminarProducto(${prod.id})">Eliminar</button>
+                        </td>
+                    </tr>
+                `;
+                tbody.innerHTML += fila;
+            });
+
+            renderizarControlesPaginacion();
+        }
+
+        function renderizarControlesPaginacion() {
+            const controles = document.getElementById('paginacion-controles');
+            controles.innerHTML = '';
+            const totalPaginas = Math.ceil(productos.length / filasPorPagina);
+
+            for (let i = 1; i <= totalPaginas; i++) {
+                const boton = document.createElement('button');
+                boton.innerText = i;
+                if (i === paginaActual) boton.classList.add('active');
+                boton.onclick = () => {
+                    paginaActual = i;
+                    renderizarTabla();
+                };
+                controles.appendChild(boton);
+            }
+        }
+
+        // --- EDITAR Y ELIMINAR ---
+        function prepararEdicion(id) {
+            const prod = productos.find(p => p.id === id);
+            
+            // Llenamos el formulario con los datos actuales
+            document.getElementById('producto-id').value = prod.id;
+            document.getElementById('nombre').value = prod.nombre;
+            document.getElementById('precio').value = prod.precio;
+            document.getElementById('stock').value = prod.stock;
+
+            // Cambiamos textos de la interfaz
+            document.getElementById('form-titulo').innerText = "Modificar Producto ID: " + prod.id;
+            document.getElementById('btn-guardar').innerText = "Actualizar Cambios";
+            document.getElementById('btn-cancelar').style.display = 'inline-block';
+
+            // Redirigimos al usuario al formulario para que edite
+            cambiarVista('gestion');
+        }
+
+        function eliminarProducto(id) {
+            if (confirm("¿Seguro que deseas eliminar este producto?")) {
+                productos = productos.filter(p => p.id !== id);
+                guardarEnLocalStorage();
+                renderizarTabla();
+            }
+        }
+
+        // Carga inicial
+        guardarEnLocalStorage();
+    </script>
+</body>
+</html>
